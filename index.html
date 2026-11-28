@@ -474,12 +474,12 @@ function renderDoc(d){
   </div>
   ${sst.length||d.obs.trim()?`<div class="d-sec keep"><h3>Seguridad y atención al personal</h3>
     ${sst.length?`<p>Durante el horario extendido ${esc(joinY(sst))}.</p>`:""}${d.obs.trim()?`<p>${esc(d.obs)}</p>`:""}</div>`:""}
+  ${fotos.length?`<div class="d-sec fot"><h3>Evidencia fotográfica · ${esc(d.folio)}</h3><div class="d-fotos${fotos.length>4?" f3":""}">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
   <div class="d-firmas">
     <div>${esc(d.elaboro)||"&nbsp;"}<small>${esc(d.puesto)||"Elaboró"}</small></div>
     <div>&nbsp;<small>Residente / Superintendente de obra</small></div>
     <div>${esc(d.autorizo)||"&nbsp;"}<small>Autorizó</small></div>
   </div>
-  ${fotos.length?`<div class="d-sec fot"><h3>Evidencia fotográfica · ${esc(d.folio)}</h3><div class="d-fotos${fotos.length>4?" f3":""}">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
   <div class="d-foot"><span>SIARQ · Soluciones integrales de arquitectura</span><span>${esc(d.folio)}</span></div>`;
 }
 
