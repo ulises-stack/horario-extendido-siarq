@@ -83,6 +83,8 @@ table.pers td.h{text-align:right;width:52px;font-weight:700;color:var(--acc)}
 .d-tab tfoot td{font-weight:700;background:#f6f6f6}
 .d-fotos{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .d-fotos img{width:100%;height:58mm;object-fit:cover;border:1px solid #bbb}
+.d-fotos.f3{grid-template-columns:1fr 1fr 1fr}
+.d-fotos.f3 img{height:44mm}
 .d-firmas{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px;text-align:center;font-size:8.6pt}
 .d-firmas div{border-top:1px solid #333;padding-top:4px}
 .d-firmas small{display:block;color:#555}
@@ -199,7 +201,7 @@ table.hist th{color:var(--muted);font-weight:normal;font-size:11.5px}
     <h2><span class="n">6</span>Evidencia fotográfica</h2>
     <input type="file" id="fotosIn" accept="image/*" multiple>
     <div class="fotos" id="fotos"></div>
-    <div class="hint">Máximo 4 fotos en el reporte. Se reducen automáticamente para que el PDF no pese.</div>
+    <div class="hint">Hasta 8 fotos en el reporte. Se reducen automáticamente para que el PDF no pese.</div>
   </section>
 
   <section class="card">
@@ -293,6 +295,7 @@ function load(k,def){try{const v=localStorage.getItem(KEY+k);return v?JSON.parse
 function save(k,v){try{localStorage.setItem(KEY+k,JSON.stringify(v));return true}catch(e){return false}}
 
 let personal=[], fotos=[], curId="";
+const MAXF=8;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
 /* ---- Google Sheet (Apps Script vía JSONP) ---- */
@@ -388,7 +391,7 @@ $("bPasteOk").onclick=()=>{
 
 /* ---- fotos ---- */
 $("fotosIn").addEventListener("change",async e=>{
-  for(const f of [...e.target.files]){if(fotos.length>=4)break;fotos.push(await shrink(f))}
+  const sel=[...e.target.files],cab=MAXF-fotos.length;for(const f of sel.slice(0,Math.max(0,cab)))fotos.push(await shrink(f));if(sel.length>cab)msg("err",`Solo caben ${MAXF} fotos; se agregaron ${Math.max(0,cab)} de ${sel.length}.`)
   e.target.value="";renderFotos();update();
 });
 function shrink(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const M=1100,s=Math.min(1,M/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=im.width*s;c.height=im.height*s;c.getContext("2d").drawImage(im,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",.78))};im.src=r.result};r.readAsDataURL(file)})}
@@ -466,7 +469,7 @@ function renderDoc(d){
   </div>
   ${sst.length||d.obs.trim()?`<div class="d-sec"><h3>Seguridad y atención al personal</h3>
     ${sst.length?`<p>Durante el horario extendido ${esc(joinY(sst))}.</p>`:""}${d.obs.trim()?`<p>${esc(d.obs)}</p>`:""}</div>`:""}
-  ${fotos.length?`<div class="d-sec"><h3>Evidencia fotográfica</h3><div class="d-fotos">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
+  ${fotos.length?`<div class="d-sec"><h3>Evidencia fotográfica</h3><div class="d-fotos${fotos.length>4?" f3":""}">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
   <div class="d-firmas">
     <div>${esc(d.elaboro)||"&nbsp;"}<small>${esc(d.puesto)||"Elaboró"}</small></div>
     <div>&nbsp;<small>Residente / Superintendente de obra</small></div>
