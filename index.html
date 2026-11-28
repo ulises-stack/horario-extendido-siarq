@@ -105,16 +105,21 @@ table.hist th{color:var(--muted);font-weight:normal;font-size:11.5px}
 @media (max-width:1100px){.wrap{grid-template-columns:1fr}.prevwrap{position:static}.paper{transform:none!important}}
 @media (max-width:560px){.wrap{padding:10px}.g{grid-template-columns:repeat(2,1fr)}.c2,.c3,.c4,.c6{grid-column:span 2}.causas{grid-template-columns:1fr}header.top .sub{display:none}}
 
-@page{size:letter;margin:0}
+@page{size:letter;margin:12mm 0 12mm}
 @media print{
-  body{background:#fff}
+  body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   header.top,.form,.prevbar,dialog{display:none!important}
   .wrap{display:block;padding:0}
   .prevwrap{position:static}
-  .paper{box-shadow:none;transform:none!important;margin:0;width:216mm}
+  .paper{box-shadow:none;transform:none!important;margin:0;width:216mm;min-height:0;padding:0 16mm}
+  .d-foot{position:static;margin-top:8mm}
   .ph{background:none}
+  .d-sec.fot{break-before:page;margin-top:0}
   .d-fotos img{break-inside:avoid}
+  .d-sec h3{break-after:avoid;page-break-after:avoid}
+  .d-sec.keep,.d-firmas,.d-tab tr,.d-meta{break-inside:avoid}
 }
+.d-sec.fot{margin-top:16px}
 </style>
 </head>
 <body>
@@ -467,14 +472,14 @@ function renderDoc(d){
     <tbody>${pers.length?pers.map((p,i)=>`<tr><td class="n">${i+1}</td><td>${esc(p.nombre)}</td><td>${esc(p.cat)}</td><td class="n">${esc(p.sal||d.hReal)}</td><td class="n">${fmtH(horasP(p))}</td></tr>`).join(""):'<tr><td colspan="5" style="text-align:center;color:#888">Sin personal capturado</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4" style="text-align:right">Total horas hombre</td><td class="n">${fmtH(d.hh)}</td></tr></tfoot></table>
   </div>
-  ${sst.length||d.obs.trim()?`<div class="d-sec"><h3>Seguridad y atención al personal</h3>
+  ${sst.length||d.obs.trim()?`<div class="d-sec keep"><h3>Seguridad y atención al personal</h3>
     ${sst.length?`<p>Durante el horario extendido ${esc(joinY(sst))}.</p>`:""}${d.obs.trim()?`<p>${esc(d.obs)}</p>`:""}</div>`:""}
-  ${fotos.length?`<div class="d-sec"><h3>Evidencia fotográfica</h3><div class="d-fotos${fotos.length>4?" f3":""}">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
   <div class="d-firmas">
     <div>${esc(d.elaboro)||"&nbsp;"}<small>${esc(d.puesto)||"Elaboró"}</small></div>
     <div>&nbsp;<small>Residente / Superintendente de obra</small></div>
     <div>${esc(d.autorizo)||"&nbsp;"}<small>Autorizó</small></div>
   </div>
+  ${fotos.length?`<div class="d-sec fot"><h3>Evidencia fotográfica · ${esc(d.folio)}</h3><div class="d-fotos${fotos.length>4?" f3":""}">${fotos.map(f=>`<img src="${f}">`).join("")}</div></div>`:""}
   <div class="d-foot"><span>SIARQ · Soluciones integrales de arquitectura</span><span>${esc(d.folio)}</span></div>`;
 }
 
