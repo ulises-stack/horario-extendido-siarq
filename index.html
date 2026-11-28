@@ -99,6 +99,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:12.5px}
 table.hist th,table.hist td{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
 table.hist th{color:var(--muted);font-weight:normal;font-size:11.5px}
 
+#syncDot.off{color:#9aa0a8}#syncDot.on{color:var(--ok)}#syncDot.warn{color:var(--acc2)}#syncDot.bad{color:var(--bad)}
 @media (max-width:1100px){.wrap{grid-template-columns:1fr}.prevwrap{position:static}.paper{transform:none!important}}
 @media (max-width:560px){.wrap{padding:10px}.g{grid-template-columns:repeat(2,1fr)}.c2,.c3,.c4,.c6{grid-column:span 2}.causas{grid-template-columns:1fr}header.top .sub{display:none}}
 
@@ -123,6 +124,7 @@ table.hist th{color:var(--muted);font-weight:normal;font-size:11.5px}
     <div class="sub">Justificación de permanencia fuera de la jornada normal</div>
   </div>
   <div class="sp"></div>
+  <button class="btn" id="bSync" title="Conexión con Google Sheet"><span id="syncDot" class="off">●</span> <span id="syncTxt">Sin conectar</span></button>
   <button class="btn" id="bHist">Historial</button>
   <button class="btn" id="bNuevo">Nuevo reporte</button>
 </header>
@@ -232,6 +234,21 @@ table.hist th{color:var(--muted);font-weight:normal;font-size:11.5px}
   <div class="hint" id="histHint"></div></div>
 </dialog>
 
+<dialog id="dlgCfg">
+  <div class="dh"><h3>Conexión con Google Sheet</h3><button class="btn sm" id="bCfgX">Cerrar</button></div>
+  <div class="db">
+    <p id="cfgEstado" style="margin-top:0"></p>
+    <label>URL de la aplicación web (Apps Script)</label>
+    <input id="cfgUrl" placeholder="https://script.google.com/a/macros/siarq.com.mx/s/.../exec">
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="bCfgOk">Guardar y probar</button>
+      <button class="btn" id="bSyncNow">Subir pendientes</button>
+      <a class="btn" id="aSheet" target="_blank" rel="noopener" style="display:none;text-decoration:none">Abrir Google Sheet</a>
+    </div>
+    <div class="hint">Necesitas tener abierta tu cuenta @siarq.com.mx en este navegador. Si no hay conexión, los reportes se guardan en este equipo y se suben solos la próxima vez que abras la página.</div>
+  </div>
+</dialog>
+
 <dialog id="dlgPaste">
   <div class="dh"><h3>Pegar lista de personal</h3><button class="btn sm" id="bPasteX">Cerrar</button></div>
   <div class="db">
@@ -279,7 +296,47 @@ const DIAS=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"
 function load(k,def){try{const v=localStorage.getItem(KEY+k);return v?JSON.parse(v):def}catch(e){return def}}
 function save(k,v){try{localStorage.setItem(KEY+k,JSON.stringify(v));return true}catch(e){return false}}
 
-let personal=[], fotos=[];
+let personal=[], fotos=[], curId="";
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+
+/* ---- Google Sheet (Apps Script vía JSONP) ---- */
+const SHEET_URL_DEFAULT="https://script.google.com/a/macros/siarq.com.mx/s/AKfycbzY08YWmspGb42LxxbtinrxBxfmJRJdu_7EsNKc_s8lvPTw_AXfTMZEWsvRJfQ7OMc/exec";
+const URL_OK=/^https:\/\/script\.google\.com\/[\w\/.\-]+\/exec$/;
+function sheetUrl(){const u=(load("url","")||SHEET_URL_DEFAULT).trim();return URL_OK.test(u)?u:""}
+let sheetLink="";
+function jsonp(params,ms=25000){return new Promise((res,rej)=>{
+  const u=sheetUrl();if(!u)return rej(new Error("sin URL"));
+  const cb="heCb"+uid();const s=document.createElement("script");
+  const t=setTimeout(()=>{fin();rej(new Error("tiempo agotado"))},ms);
+  function fin(){clearTimeout(t);delete window[cb];s.remove()}
+  window[cb]=r=>{fin();(r&&r.ok)?res(r):rej(new Error((r&&r.error)||"respuesta inválida"))};
+  s.onerror=()=>{fin();rej(new Error("no se pudo conectar"))};
+  s.src=u+"?"+new URLSearchParams({...params,callback:cb});document.head.appendChild(s);
+})}
+function pendientes(){return load("hist",[]).filter(h=>h.pending).length}
+function setSync(c,t){$("syncDot").className=c;$("syncTxt").textContent=t}
+function refreshSync(ok){
+  if(!sheetUrl())return setSync("off","Sin conectar");
+  const p=pendientes();
+  if(ok===false)return setSync("bad",p?`Sin conexión · ${p} por subir`:"Sin conexión");
+  setSync(p?"warn":"on",p?`${p} por subir`:"Google Sheet");
+}
+function subir(rec){const {pending,...r}=rec;r.motivo=motivoCorto(rec);return jsonp({a:"add",d:JSON.stringify(r)})}
+let syncing=null;
+function syncPendientes(){
+  if(syncing)return syncing;
+  syncing=(async()=>{
+    if(!sheetUrl()){refreshSync();return false}
+    try{const r=await jsonp({a:"ping"});sheetLink=r.sheet||""}catch(e){refreshSync(false);return false}
+    for(const h of load("hist",[]).filter(h=>h.pending)){
+      try{const r=await subir(h);h.pending=false;h.folio=r.folio||h.folio;guardarLocal(h);
+        if(h.id===curId){$("folio").dataset.fixed=h.folio;update()}}
+      catch(e){refreshSync(false);return false}
+    }
+    refreshSync(true);return true;
+  })().finally(()=>{syncing=null});
+  return syncing;
+}
 const FIELDS=["fecha","tipoDia","obra","obraOtra","area","elaboro","puesto","hIni","hFin","hReal","causaOtra","detalle","actividades","tipo","autorizo","resultado","obs","para","cc"];
 
 /* ---- build UI ---- */
@@ -348,7 +405,7 @@ function getData(){
   d.causas=CAUSAS.filter(([k])=>$("ca_"+k).checked).map(([k])=>k);
   d.sst=SST.filter(([k])=>$("ss_"+k).checked).map(([k])=>k);
   d.personal=personal.map(p=>({...p}));
-  d.folio=$("folio").value;d.obraNombre=obraNombre();
+  d.id=curId;d.folio=$("folio").value;d.obraNombre=obraNombre();
   d.horas=diffH(d.hFin,d.hReal);
   d.hh=personal.filter(p=>p.nombre.trim()).reduce((s,p)=>s+horasP(p),0);
   d.nPers=personal.filter(p=>p.nombre.trim()).length;
@@ -359,6 +416,7 @@ function setData(d){
   CAUSAS.forEach(([k])=>$("ca_"+k).checked=(d.causas||[]).includes(k));
   SST.forEach(([k])=>$("ss_"+k).checked=(d.sst||[]).includes(k));
   personal=(d.personal||[]).map(p=>({...p}));
+  curId=d.id||uid();
   $("folio").dataset.fixed=d.folio||"";
   renderPers();
 }
@@ -455,32 +513,66 @@ function validar(conEnvio){
 function msg(t,s){const m=$("msg");m.className="msg "+t;m.textContent=s}
 
 /* ---- historial ---- */
-function guardarHist(d,via){
-  const hist=load("hist",[]);
-  const {...rec}=d;rec.via=via;rec.ts=new Date().toISOString();
-  const i=hist.findIndex(h=>h.folio===d.folio);
+function guardarLocal(rec){
+  const hist=load("hist",[]);const i=hist.findIndex(h=>h.id===rec.id);
   if(i>=0)hist[i]=rec;else hist.unshift(rec);
-  save("hist",hist);$("folio").dataset.fixed=d.folio;
-  save("dest",{para:d.para,cc:d.cc,elaboro:d.elaboro,puesto:d.puesto});
+  save("hist",hist.slice(0,300));
 }
+async function guardarHist(d,via){
+  d.via=via;d.ts=new Date().toISOString();d.pending=true;
+  guardarLocal(d);$("folio").dataset.fixed=d.folio;
+  save("dest",{para:d.para,cc:d.cc,elaboro:d.elaboro,puesto:d.puesto});
+  if(!sheetUrl())return d;
+  try{
+    const r=await subir(d);d.pending=false;
+    if(r.folio&&r.folio!==d.folio){d.folio=r.folio;$("folio").dataset.fixed=r.folio}
+    guardarLocal(d);update();refreshSync(true);
+  }catch(e){refreshSync(false)}
+  return d;
+}
+function estado(d){return !sheetUrl()?"":d.pending?" Quedó guardado en este equipo; se subirá al Google Sheet cuando haya conexión.":" Registrado en el Google Sheet."}
 function motivoCorto(h){return CAUSAS.filter(([k])=>(h.causas||[]).includes(k)).map(c=>c[0]==="otro"?(h.causaOtra||"Otra"):c[1]).join(", ")}
+let histCache=[],histMode="local";
 function renderHist(){
-  const hist=load("hist",[]);
-  $("tbHist").innerHTML=hist.length?hist.map((h,i)=>`<tr><td><b>${esc(h.folio)}</b><br><small style="color:#888">${esc(h.via||"")}</small></td><td>${esc(h.fecha.split("-").reverse().join("/"))}</td><td>${esc(h.obraNombre)}<br><small>${esc(h.area)}</small></td><td>${h.nPers}</td><td>${fmtH(h.horas)}</td><td>${fmtH(h.hh)}</td><td>${esc(motivoCorto(h))}</td>
+  const hist=histCache;
+  $("tbHist").innerHTML=hist.length?hist.map((h,i)=>`<tr><td><b>${esc(h.folio)}</b>${h.pending&&sheetUrl()?' <small style="color:var(--acc2)">por subir</small>':""}<br><small style="color:#888">${esc([h.via,h.usuario].filter(Boolean).join(" · "))}</small></td><td>${esc(h.fecha.split("-").reverse().join("/"))}</td><td>${esc(h.obraNombre)}<br><small>${esc(h.area)}</small></td><td>${h.nPers}</td><td>${fmtH(h.horas)}</td><td>${fmtH(h.hh)}</td><td>${esc(motivoCorto(h))}</td>
     <td style="white-space:nowrap"><button class="btn sm" data-ab="${i}">Abrir</button> <button class="btn sm" data-dup="${i}">Duplicar</button> <button class="btn x" data-hd="${i}">×</button></td></tr>`).join(""):'<tr><td colspan="8" style="color:#888;text-align:center;padding:18px">Aún no hay reportes enviados o guardados.</td></tr>';
   const tot=hist.reduce((s,h)=>s+(h.hh||0),0);
-  $("histHint").textContent=hist.length?`${hist.length} reportes · ${fmtH(tot)} horas hombre acumuladas. El historial vive en este navegador; exporta a Excel para respaldarlo.`:"";
+  const res=hist.length?`${hist.length} reportes · ${fmtH(tot)} horas hombre.`:"";
+  $("histHint").textContent=
+    histMode==="sheet"?`${res} Historial compartido del Google Sheet (todas las obras y usuarios).`:
+    histMode==="cargando"?`${res} Cargando el historial del Google Sheet...`:
+    histMode==="error"?`${res} No se pudo leer el Google Sheet (revisa que tengas abierta tu cuenta @siarq.com.mx). Se muestran solo los de este equipo.`:
+    hist.length?`${res} Historial de este navegador; exporta a Excel para respaldarlo.`:"";
 }
-$("bHist").onclick=()=>{renderHist();$("dlgHist").showModal()};
+async function cargarHist(){
+  const local=load("hist",[]);
+  histCache=local;histMode=sheetUrl()?"cargando":"local";renderHist();
+  if(!sheetUrl())return;
+  try{
+    await syncPendientes();
+    const r=await jsonp({a:"list"});
+    const pend=load("hist",[]).filter(h=>h.pending);
+    histCache=[...pend,...r.items.filter(x=>!pend.some(p=>p.id===x.id))];histMode="sheet";
+  }catch(e){histCache=load("hist",[]);histMode="error"}
+  renderHist();
+}
+$("bHist").onclick=()=>{$("dlgHist").showModal();cargarHist()};
 $("bCerrar").onclick=()=>$("dlgHist").close();
-$("tbHist").addEventListener("click",e=>{
-  const hist=load("hist",[]),t=e.target.dataset;
-  if(t.ab!=null){fotos=[];renderFotos();setData(hist[t.ab]);$("dlgHist").close();update()}
-  if(t.dup!=null){const d={...hist[t.dup]};d.fecha=today();d.folio="";d.hReal="";fotos=[];renderFotos();setData(d);$("dlgHist").close();update();msg("ok","Reporte duplicado con la fecha de hoy. Ajusta la hora de término y el detalle.")}
-  if(t.hd!=null&&confirm("¿Quitar el reporte "+hist[t.hd].folio+" del historial?")){hist.splice(+t.hd,1);save("hist",hist);renderHist()}
+$("tbHist").addEventListener("click",async e=>{
+  const hist=histCache,t=e.target.dataset;
+  if(t.ab!=null){fotos=[];renderFotos();const{usuario,...d}=hist[t.ab];setData(d);$("dlgHist").close();update()}
+  if(t.dup!=null){const{usuario,pending,...d}=hist[t.dup];d.id=uid();d.fecha=today();d.folio="";d.hReal="";fotos=[];renderFotos();setData(d);$("fecha").dispatchEvent(new Event("change"));$("dlgHist").close();update();msg("ok","Reporte duplicado con la fecha de hoy. Ajusta la hora de término y el detalle.")}
+  if(t.hd!=null){
+    const h=hist[t.hd];
+    if(!confirm(`¿Borrar el reporte ${h.folio}${histMode==="sheet"?" del Google Sheet? Se borra para todos los usuarios":" del historial"}?`))return;
+    if(histMode==="sheet"&&!h.pending){try{await jsonp({a:"del",id:h.id})}catch(err){alert("No se pudo borrar del Google Sheet: "+err.message);return}}
+    save("hist",load("hist",[]).filter(x=>x.id!==h.id));
+    hist.splice(+t.hd,1);renderHist();refreshSync();
+  }
 });
 $("bCsv").onclick=()=>{
-  const hist=load("hist",[]);
+  const hist=histCache;
   const rows=[["Folio","Fecha","Tipo de día","Obra","Frente","Fin jornada","Término real","Horas extendidas","Trabajador","Categoría","Salida","Horas trabajador","Motivo","Detalle","Tipo","Autorizó","Elaboró","Enviado por"]];
   hist.forEach(h=>(h.personal||[]).filter(p=>p.nombre.trim()).forEach(p=>{
     const hp=diffH(h.hFin,p.sal||h.hReal);
@@ -491,24 +583,52 @@ $("bCsv").onclick=()=>{
 };
 
 /* ---- acciones ---- */
-$("bPdf").onclick=()=>{const d=validar(false);if(!d)return;guardarHist(d,"PDF");const t=document.title;document.title=`${d.folio} Reporte horario extendido`;window.print();document.title=t;msg("ok","Reporte guardado en el historial. En la ventana de impresión elige \"Guardar como PDF\".")};
-function abrir(url){window.open(url,"_blank")}
-$("bGmail").onclick=()=>{const d=validar(true);if(!d)return;guardarHist(d,"Gmail");
-  abrir("https://mail.google.com/mail/?view=cm&fs=1&to="+encodeURIComponent(d.para)+(d.cc?"&cc="+encodeURIComponent(d.cc):"")+"&su="+encodeURIComponent(asunto(d))+"&body="+encodeURIComponent(textoPlano(d)));
-  msg("ok","Se abrió Gmail con el reporte redactado. Si quieres adjuntar el PDF, primero usa \"Guardar PDF\".")};
-$("bMail").onclick=()=>{const d=validar(true);if(!d)return;guardarHist(d,"Correo");
+let busy=false;
+async function accion(conEnvio,via,fn){
+  if(busy)return;const d0=validar(conEnvio);if(!d0)return;
+  busy=true;document.querySelectorAll(".actions .btn").forEach(b=>b.disabled=true);
+  // la ventana se abre antes de esperar al Sheet para que el navegador no la bloquee
+  const w=(via==="Gmail"||via==="WhatsApp")?window.open("about:blank","_blank"):null;
+  if(sheetUrl())msg("ok","Registrando en el Google Sheet...");
+  try{const d=await guardarHist(d0,via);await fn(d,w)}
+  finally{busy=false;document.querySelectorAll(".actions .btn").forEach(b=>b.disabled=false)}
+}
+function ir(w,url){if(w&&!w.closed)w.location.href=url;else window.open(url,"_blank")}
+$("bPdf").onclick=()=>accion(false,"PDF",d=>{const t=document.title;document.title=`${d.folio} Reporte horario extendido`;window.print();document.title=t;msg("ok","En la ventana de impresión elige \"Guardar como PDF\"."+estado(d))});
+$("bGmail").onclick=()=>accion(true,"Gmail",(d,w)=>{
+  ir(w,"https://mail.google.com/mail/?view=cm&fs=1&to="+encodeURIComponent(d.para)+(d.cc?"&cc="+encodeURIComponent(d.cc):"")+"&su="+encodeURIComponent(asunto(d))+"&body="+encodeURIComponent(textoPlano(d)));
+  msg("ok","Se abrió Gmail con el reporte redactado. Si quieres adjuntar el PDF, primero usa \"Guardar PDF\"."+estado(d))});
+$("bMail").onclick=()=>accion(true,"Correo",d=>{
   location.href="mailto:"+encodeURIComponent(d.para).replace(/%2C/g,",")+"?"+(d.cc?"cc="+encodeURIComponent(d.cc)+"&":"")+"subject="+encodeURIComponent(asunto(d))+"&body="+encodeURIComponent(textoPlano(d));
-  msg("ok","Se abrió tu programa de correo con el reporte redactado.")};
-$("bWa").onclick=()=>{const d=validar(false);if(!d)return;guardarHist(d,"WhatsApp");
-  abrir("https://wa.me/?text="+encodeURIComponent(textoPlano(d).replace(/^REPORTE DE HORARIO EXTENDIDO (.*)$/m,"*REPORTE DE HORARIO EXTENDIDO $1*")));
-  msg("ok","Se abrió WhatsApp. Elige el chat o grupo al que lo quieres mandar.")};
-$("bCopy").onclick=async()=>{const d=validar(false);if(!d)return;guardarHist(d,"Copiado");
-  try{await navigator.clipboard.writeText(textoPlano(d));msg("ok","Texto copiado. Pégalo donde lo necesites.")}catch(e){msg("err","No se pudo copiar automáticamente.")}};
+  msg("ok","Se abrió tu programa de correo con el reporte redactado."+estado(d))});
+$("bWa").onclick=()=>accion(false,"WhatsApp",(d,w)=>{
+  ir(w,"https://wa.me/?text="+encodeURIComponent(textoPlano(d).replace(/^REPORTE DE HORARIO EXTENDIDO (.*)$/m,"*REPORTE DE HORARIO EXTENDIDO $1*")));
+  msg("ok","Se abrió WhatsApp. Elige el chat o grupo al que lo quieres mandar."+estado(d))});
+$("bCopy").onclick=()=>accion(false,"Copiado",async d=>{
+  try{await navigator.clipboard.writeText(textoPlano(d));msg("ok","Texto copiado. Pégalo donde lo necesites."+estado(d))}
+  catch(e){msg("err","El reporte se guardó, pero no se pudo copiar. Presiona \"Copiar texto\" otra vez.")}});
+
+/* ---- conexión ---- */
+function cfgEstado(t){
+  $("cfgEstado").textContent=t||(!sheetUrl()?"Sin conectar: el historial se guarda solo en este navegador.":`Estado: ${$("syncTxt").textContent}.`);
+  $("aSheet").style.display=sheetLink?"":"none";$("aSheet").href=sheetLink||"#";
+}
+$("bSync").onclick=()=>{$("cfgUrl").value=sheetUrl();cfgEstado();$("dlgCfg").showModal()};
+$("bCfgX").onclick=()=>$("dlgCfg").close();
+$("bCfgOk").onclick=async()=>{
+  const u=$("cfgUrl").value.trim();
+  if(u&&!URL_OK.test(u)){cfgEstado("La URL debe empezar con https://script.google.com/ y terminar en /exec.");return}
+  save("url",u===SHEET_URL_DEFAULT?"":u);
+  cfgEstado("Probando conexión...");
+  const ok=await syncPendientes();
+  cfgEstado(!sheetUrl()?"":ok?"Conexión correcta. Los reportes se registran en el Google Sheet.":"No se pudo conectar. Revisa la URL y que tengas abierta tu cuenta @siarq.com.mx.");
+};
+$("bSyncNow").onclick=async()=>{cfgEstado("Subiendo...");const ok=await syncPendientes();cfgEstado(ok?"Todo está al día.":"No se pudo conectar.")};
 $("bNuevo").onclick=()=>{if(!confirm("¿Empezar un reporte nuevo? Lo que no hayas enviado se borra."))return;nuevo()};
 
 function nuevo(){
   const dest=load("dest",{});
-  setData({fecha:today(),tipoDia:"Día laborable",obra:"",obraOtra:"",area:"",elaboro:dest.elaboro||"",puesto:dest.puesto||"",hIni:"08:00",hFin:"18:00",hReal:"",causaOtra:"",detalle:"",actividades:"",tipo:"Imprevista",autorizo:"",resultado:"",obs:"",para:dest.para||"",cc:dest.cc||"",causas:[],sst:[],personal:[{nombre:"",cat:"",sal:""}],folio:""});
+  setData({id:uid(),fecha:today(),tipoDia:"Día laborable",obra:"",obraOtra:"",area:"",elaboro:dest.elaboro||"",puesto:dest.puesto||"",hIni:"08:00",hFin:"18:00",hReal:"",causaOtra:"",detalle:"",actividades:"",tipo:"Imprevista",autorizo:"",resultado:"",obs:"",para:dest.para||"",cc:dest.cc||"",causas:[],sst:[],personal:[{nombre:"",cat:"",sal:""}],folio:""});
   fotos=[];renderFotos();msg("","");$("fecha").dispatchEvent(new Event("change"));update();
 }
 
@@ -532,9 +652,12 @@ document.querySelector(".form").addEventListener("change",e=>{if(!e.target.close
 function fit(){const p=$("paper"),w=p.parentElement.clientWidth,pw=816;const s=Math.min(1,w/pw);p.style.transform=`scale(${s})`;p.style.marginBottom=(s<1?-(p.offsetHeight*(1-s)):0)+"px"}
 window.addEventListener("resize",fit);
 
+// reportes guardados antes de existir el ID
+(()=>{const h=load("hist",[]);if(h.some(x=>!x.id)){h.forEach(x=>{if(!x.id){x.id=uid();x.pending=true}});save("hist",h)}})();
 const draft=load("draft",null);
 if(draft&&draft.fecha){setData(draft);update()}else nuevo();
 fit();setTimeout(fit,100);
+refreshSync();syncPendientes();
 </script>
 </body>
 </html>
